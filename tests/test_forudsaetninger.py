@@ -40,3 +40,30 @@ def test_fejl_fanges(cfg, aendring):
     aendring(c)
     with pytest.raises(ValueError):
         fu.valider(c)
+
+
+def _rc_rd(rc, rd, mv=100.0, rest=0.0):
+    r = dict(dato=__import__("datetime").date(2026, 10, 1),
+             fonde=[dict(fond="X", markedsvaerdi_dkk=mv, resttilsagn_dkk=rest)])
+    return r, {"X": dict(rc=rc, rd=rd)}
+
+
+def test_rc_rd_kontrol(cfg):
+    r, fs = _rc_rd({2026: 0.1}, {2028: 0.5, 2030: 1.0})
+    assert fu.kontroller_rc_rd(r, fs, 2035) == []
+    r, fs = _rc_rd({}, {2028: 0.5})                         # ingen Exit i prognosen
+    assert "ingen Exit" in fu.kontroller_rc_rd(r, fs, 2035)[0]
+    r, fs = _rc_rd({2024: 0.1}, {2025: 0.5})                # ikke rullet frem
+    with pytest.raises(ValueError, match="rul satserne frem"):
+        fu.kontroller_rc_rd(r, fs, 2035)
+    r, fs = _rc_rd({}, {}, mv=0.0)                          # intet tilbage: ingen kontrol
+    assert fu.kontroller_rc_rd(r, fs, 2035) == []
+
+
+def test_aarets_satser_er_gyldige(cfg):
+    """Den gældende yaml har satser for i år eller senere og Exit for alle fonde."""
+    aar0 = 2026
+    for fond, f in cfg["fonde"].items():
+        rd = f["excel"]["rd"]
+        assert any(a >= aar0 for a in (*f["excel"]["rc"], *rd)), fond
+        assert any(v >= 1 for v in rd.values()), fond

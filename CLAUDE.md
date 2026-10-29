@@ -64,6 +64,8 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
   - The Excel engine always runs too, for the comparison slide.
 - **`forudsaetninger.py` + `config/forudsaetninger.yaml`** hold all assumptions: per-fund growth, life, TA profile and Excel RC/RD per calendar year, TA profiles, scenarios and per-investor overrides.
   - Validation is strict: unknown keys or rates outside 0..1 raise an error.
+  - `forudsaetninger.kontroller_rc_rd` (called from `beregning.prognose`) raises an error when a fund with value left has no RC/RD for the current year or later (rates not rolled forward). It warns when a fund has no Exit (RD = 1) within the horizon.
+  - The `stress` scenario (liquidity stress) feeds the "Behov, likviditetsstress" tile.
   - The Excel RC/RD rates are per calendar year and must be rolled forward yearly.
   - Each fund has its own TA profile (named after the fund), plus a `loebetid_aar` that `kalibrering.py` calibrated to the internal method. The generic profiles are kept for switching back.
     - The calibration sums all investors per fund (both engines are linear).
@@ -73,8 +75,12 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
   - The `excel` engine is shown on slides as "Intern metode". Its RC/RD rates reflect the liquidity expectations the funds have communicated, so slide text describes it that way and not as "the old Excel sheet".
 - **Deck order (`report.byg_deck`):**
   - Shared status slides (summary, per fund, quarterly returns) use the engine from `generelt.motor` / `--motor`.
-  - Then two forecast sections, each with the calls/distributions, NAV/liquidity and per-fund slides: first the baseline ("Intern metode", engine `excel`), then the new method (Takahashi-Alexander, scenario from `--scenarie`). Each slide's subtitle names its method.
-  - Then the appendix.
+  - Then two forecast sections, each with the calls/distributions, net liquidity per fund, NAV/liquidity, cumulative return, paid-in %/DPI, yearly return/CAGR and per-fund slides (the middle ones mirror the Excel sheet's rows 67-218, derived in `beregning.kumuler`): first the baseline ("Intern metode", engine `excel`), then the new method (Takahashi-Alexander, scenario from `--scenarie`). Each slide's subtitle names its method.
+  - Then the appendix: assumptions, the two methods compared, FX sensitivity (`generelt.valutastoed`), "Prognose mod faktisk" (backtest) and method.
+- **Backtest:** every `report.byg` run saves both engines' future flows to `exports/prognoser/<investor>_<dato>.json` (`beregning.snapshot`).
+  - The next run uses the newest snapshot at least `generelt.backtest_min_dage` old and compares it with actual payments (`beregning.backtest`, amounts pro rata by days).
+  - With no snapshot, the slide is left out.
+- **Inputs:** all inputs belong in the yaml, and the defaults must reproduce the Excel sheet. The internal method's numbers must not change without a yaml switch.
 - **`slides.py`** has one function per slide.
   - Its building blocks (`_tabel`, `Fodnoter`, `_diagramakser`, `_linjeplot` for column+line combos, `sidefod`, Danish number formats) are lifted from pe-fund-report's `slides.py`.
   - `deck.py` and `style.py` are byte-identical copies shared across the PE repos; don't edit them.

@@ -1,13 +1,14 @@
 """Bygger prognosedecket (og dataudtrækket) for én investor: data -> prognose -> slides."""
+import json
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 from pptx import Presentation
 
 from . import beregning, data, forudsaetninger, slides
 from .deck import L_FORSIDE, L_SKILLE, L_SLUT, _ny_slide, _ryd_slides, _saet_ph
-from .paths import EXPORTS, MASTER
+from .paths import EXPORTS, MASTER, PROGNOSER
 
 MAKS_VERSIONER = 20
 
@@ -18,9 +19,14 @@ def byg(investor, dato=None, motor=None, scenarie=None, out=None, med_data=True)
     cfg = forudsaetninger.indlaes()
     r = data.hent(investor, dato)
     p = beregning.prognose(r, cfg, motor=motor, scenarie=scenarie)
-    prs = byg_deck(r, p, cfg, scenarie)
+    for a in p["advarsler"]:
+        print(f"advarsel: {a}")
+    min_dage = (cfg.get("generelt") or {}).get("backtest_min_dage", 90)
+    tidligere = _tidligere(r["navn"], dato - timedelta(days=min_dage))
+    prs = byg_deck(r, p, cfg, scenarie, tidligere=tidligere)
     oenske = out or EXPORTS / f"{_filnavn(investor)}_prognose_{dato:%Y-%m-%d}.pptx"
     sti = _gem(prs, oenske)
+    _gem_snapshot(r, cfg, scenarie)
     print(f"gemt: {sti}  ({len(r['fonde'])} fonde, {len(prs.slides._sldIdLst)} slides, "
           f"motor {p['motor']}, scenarie {p['scenarie']})")
     if med_data:
@@ -29,10 +35,11 @@ def byg(investor, dato=None, motor=None, scenarie=None, out=None, med_data=True)
     return sti
 
 
-def byg_deck(r, p, cfg, scenarie=None):
+def byg_deck(r, p, cfg, scenarie=None, tidligere=None):
     """Hele decket. p (motoren fra forudsaetninger.yaml/--motor) bruges på de fælles
     statusslides; prognosen vises derefter i to afsnit: baseline (intern metode) og den nye
-    metode (Takahashi-Alexander)."""
+    metode (Takahashi-Alexander). tidligere er en gemt prognose (beregning.snapshot) til
+    bilaget "Prognose mod faktisk"; uden den udelades bilaget."""
     baseline = beregning.prognose(r, cfg, motor="excel")
     ny = beregning.prognose(r, cfg, motor="ta", scenarie=scenarie)
     prs = Presentation(str(MASTER))
@@ -49,17 +56,55 @@ def byg_deck(r, p, cfg, scenarie=None):
         s = _ny_slide(prs, L_SKILLE[i])
         _saet_ph(s, 0, titel)
         slides.likviditetsprognose(prs, r, prog)
+        slides.likviditet_pr_fond(prs, r, prog)
         slides.nav_prognose(prs, r, prog)
+        slides.akkumuleret_afkast(prs, r, prog)
+        slides.indbetaling_dpi(prs, r, prog)
+        slides.aarligt_afkast(prs, r, prog)
         slides.prognose_pr_fond(prs, r, prog)
 
     s = _ny_slide(prs, L_SKILLE[2])
     _saet_ph(s, 0, "Bilag")
     slides.forudsaetninger(prs, r, ny, cfg)
     slides.sammenligning(prs, r, ny)
+    slides.valutafoelsomhed(prs, r, ny, cfg)
+    slides.backtest(prs, r, tidligere)
     slides.metode(prs, r, ny)
     _ny_slide(prs, L_SLUT)
     slides.sidefod(prs, r["navn"])          # til sidst, så sidetallene er endelige
     return prs
+
+
+def _snapshot_sti(navn, dato):
+    return PROGNOSER / f"{_filnavn(navn)}_{dato:%Y-%m-%d}.json"
+
+
+def _gem_snapshot(r, cfg, scenarie):
+    """Gem prognosen (begge motorer) til en senere backtest; samme dato overskrives."""
+    prognoser = {"ta": beregning.prognose(r, cfg, motor="ta", scenarie=scenarie),
+                 "excel": beregning.prognose(r, cfg, motor="excel")}
+    sti = _snapshot_sti(r["navn"], r["dato"])
+    sti.parent.mkdir(parents=True, exist_ok=True)
+    sti.write_text(json.dumps(beregning.snapshot(r, prognoser), ensure_ascii=False),
+                   encoding="utf-8")
+
+
+def _tidligere(navn, senest):
+    """Den nyeste gemte prognose for investoren dateret senest på datoen, eller None."""
+    kandidater = []
+    for sti in PROGNOSER.glob(f"{_filnavn(navn)}_*.json"):
+        forfra, _, dag = sti.stem.rpartition("_")
+        try:
+            d = date.fromisoformat(dag)
+        except ValueError:
+            continue
+        if forfra != _filnavn(navn):
+            continue
+        if d <= senest:
+            kandidater.append((d, sti))
+    if not kandidater:
+        return None
+    return json.loads(max(kandidater)[1].read_text(encoding="utf-8"))
 
 
 def _filnavn(navn):

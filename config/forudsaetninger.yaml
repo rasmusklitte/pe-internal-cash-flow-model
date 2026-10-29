@@ -15,6 +15,9 @@ generelt:
   motor: ta              # ta | excel
   scenarie: basis        # basis | svag | staerk
   horisont_aar: 10       # antal prognoseår inkl. indeværende år
+  valutastoed: 0.10      # kursstød (+-) på USD/EUR i bilaget om valutafølsomhed
+  backtest_min_dage: 90  # bilaget "Prognose mod faktisk" bruger den nyeste gemte prognose,
+                         # der er mindst så mange dage gammel (exports/prognoser/)
 
 # Pr. fond (navnet som i tbl_pe_stamdata_fund.FOND).
 #   vaekst        P&P's forventede årlige afkast (G), bruges af begge motorer
@@ -95,11 +98,15 @@ profiler:
   Private credit: {kaldsrater: [0.30, 0.40, 0.40], kald_til_aar: 6, bow: 1.5, udbytte: 0.06}
   Maritime (generisk): {kaldsrater: [0.30, 0.40, 0.40, 0.40], kald_til_aar: 5, bow: 2.0, udbytte: 0.0}
 
-# Scenarier lægges oven på profilen: vaekst + ændring; bow, udbytte og kaldsrater x faktor.
+# Scenarier lægges oven på profilen: vaekst + ændring; bow, udbytte og kaldsrater x faktor
+# (kaldsraterne højst 100 %). Kun den nye metode (Takahashi-Alexander) har scenarier.
+#   stress  likviditetsstress: hurtigere kald, senere og mindre udlodninger, lavere afkast;
+#           viser investorens største likviditetsbehov
 scenarier:
   basis:  {navn: Basis}
   svag:   {navn: Svagt marked, vaekst: -0.06, bow: 1.3, udbytte: 0.75}
   staerk: {navn: Stærkt marked, vaekst: 0.04, bow: 0.8}
+  stress: {navn: Likviditetsstress, vaekst: -0.06, kaldsrater: 1.5, bow: 1.5, udbytte: 0.5}
 
 # Afvigelser for enkelte investorer (samme nøgler som under fonde).
 investorer: {}

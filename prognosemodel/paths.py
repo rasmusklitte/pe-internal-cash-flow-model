@@ -7,3 +7,4 @@ FORUDSAETNINGER = ROOT / "config" / "forudsaetninger.yaml"  # prognosens antagel
 MASTER = ROOT / "assets" / "ppim_slidemaster.pptx"          # PPIM-slidemasteren
 WORKBOOK = ROOT / "assets" / "alternativer_prognosemodel.xlsm"  # det gamle Excel-ark (spec)
 EXPORTS = ROOT / "exports"                                  # færdige rapporter (ikke i git)
+PROGNOSER = EXPORTS / "prognoser"                          # gemte prognoser til backtest

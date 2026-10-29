@@ -20,7 +20,9 @@ from pptx.oxml.ns import nsdecls, qn
 from pptx.util import Inches, Pt
 
 from . import style
-from .beregning import kommende
+from .beregning import backtest as backtest_raekker
+from .beregning import kommende, likviditetsbehov
+from .beregning import valutafoelsomhed as valuta_raekker
 from .deck import BROED_FONT, L_TEKST, _fjern_tomme_ph, _ny_slide, _saet_ph
 from .noegletal import deling, kaedet, kvartalsafkast
 
@@ -49,7 +51,7 @@ LYSE = {SAGE_LYS, TAUPE, CREAM, _rgb(style.PPIM_BEIGE)}
 
 # fondenes faste farver; samme rækkefølge som data.FONDSORDEN
 FOND_FARVER = [SAGE, TERRA, TAUPE, OLIVEN, SAGE_LYS, BRUN]
-SCENARIEFARVER = {"basis": SORT, "svag": ROED, "staerk": OLIVEN}
+SCENARIEFARVER = {"basis": SORT, "svag": ROED, "staerk": OLIVEN, "stress": BRUN}
 
 
 # ---------- talformater (dansk) ----------
@@ -640,7 +642,36 @@ def likviditetsprognose(prs, r, p):
 
 
 def _scenarienavn(p, noegle):
-    return {"basis": "Basis", "svag": "Svagt marked", "staerk": "Stærkt marked"}.get(noegle, noegle)
+    return (p.get("scenarienavne") or {}).get(noegle, noegle)
+
+
+def _kum_likviditet_linjer(p, linjer):
+    """Linjerne med akkumuleret likviditet: prognosens fuldt optrukket, de andre scenariers
+    stiplet (kun den nye metode har scenarier)."""
+    lin = [(_serie(p, "Akkumuleret likviditet"),
+            [_mio(a["kum_likviditet"]) for a in linjer], SORT, False)]
+    for noegle, total in (p.get("scenarier") or {}).items():
+        if noegle == p["scenarie"]:
+            continue
+        kum, aar = 0.0, {}
+        for a in total:
+            kum += a["netto"]
+            aar[a["aar"]] = kum
+        lin.append((f"Akkumuleret likviditet, {_scenarienavn(p, noegle).lower()}",
+                    [_mio(aar.get(a["aar"])) for a in linjer],
+                    SCENARIEFARVER.get(noegle, ROED), True))
+    return lin
+
+
+def _pr_fond(r, p, linjer, felt):
+    """Søjler pr. fond med feltet for hvert år i linjer (0 i år uden tal for fonden)."""
+    farver = _farver(r)
+    soejler = []
+    for f, res in p["fonde"].items():
+        aar = {a["aar"]: a for a in res["linjer"]}
+        soejler.append((f, [_mio(aar.get(a["aar"], {}).get(felt, 0)) for a in linjer],
+                        farver[f], True))
+    return soejler
 
 
 def nav_prognose(prs, r, p):
@@ -667,18 +698,7 @@ def nav_prognose(prs, r, p):
         aar = {a["aar"]: a for a in res["linjer"]}
         soejler.append((f, [_mio(aar.get(a["aar"], {}).get("nav", 0)) for a in linjer],
                         farver[f], True))
-    lin = [(_serie(p, "Akkumuleret likviditet"),
-            [_mio(a["kum_likviditet"]) for a in linjer], SORT, False)]
-    for noegle, total in (p.get("scenarier") or {}).items():
-        if noegle == p["scenarie"]:
-            continue
-        kum, aar = 0.0, {}
-        for a in total:
-            kum += a["netto"]
-            aar[a["aar"]] = kum
-        lin.append((f"Akkumuleret likviditet, {_scenarienavn(p, noegle).lower()}",
-                    [_mio(aar.get(a["aar"])) for a in linjer],
-                    SCENARIEFARVER.get(noegle, ROED), True))
+    lin = _kum_likviditet_linjer(p, linjer)
     y = KURVE_Y + 0.05
     _tekst(s, X0, y, X1 - X0, 0.22, "NAV ved årets udgang pr. fond og akkumuleret likviditet",
            11, fed=True)
@@ -736,6 +756,157 @@ def prognose_pr_fond(prs, r, p):
     return s
 
 
+def likviditet_pr_fond(prs, r, p):
+    """Netto cash flow (udlodninger - kald) pr. år stablet pr. fond med den akkumulerede
+    likviditet som linje (arkets række 67-76 og diagram 4)."""
+    aar0 = r["dato"].year
+    s = _slide(prs, r, "Netto likviditet pr. fond", f"{_metode(p)}, beløb i mio. DKK")
+    fod = Fodnoter()
+    fod.generel(_aar_note(r), "Netto = udlodninger - kapitalkald i året. Akkumuleret "
+                "likviditet = alle udlodninger - alle indbetalinger fra start.", _motor_note(p),
+                _handel_note(r))
+    behov_m = fod.maerke("Største likviditetsbehov = den laveste sum af netto cash flow fra i "
+                         "dag (resten af året og frem), dvs. det beløb, investoren højst skal "
+                         "have klar til kapitalkald ud over udlodningerne.")
+    k = [a for res in p["fonde"].values() for a in kommende(res["linjer"], aar0, 3)]
+    prog = [a for a in p["total"] if a["prognose"]]
+    positiv = next((a for a in prog if a["aar"] > aar0 and a["netto"] > 0), None)
+
+    def behov(linjer, tekst):
+        beloeb_, aar = likviditetsbehov(linjer, aar0)
+        return (f"{tekst} ({aar})" + behov_m if aar else tekst + behov_m, beloeb(beloeb_))
+
+    fliser = [(f"Netto resten af {aar0}", beloeb(sum(a["netto"] for a in k if a["aar"] == aar0))),
+              (f"Netto {aar0}-{aar0 + 2}", beloeb(sum(a["netto"] for a in k))),
+              behov(p["total"], "Største likviditetsbehov")]
+    stress = (p.get("scenarier") or {}).get("stress")
+    if stress and p["scenarie"] != "stress":
+        fliser.append(behov(stress, "Behov, " + _scenarienavn(p, "stress").lower()))
+    fliser += [("Netto positiv fra", str(positiv["aar"]) if positiv else f"efter {p['slut_aar']}"),
+               (f"Akkumuleret likviditet {p['slut_aar']}",
+                beloeb(p["total"][-1]["kum_likviditet"]))]
+    _fliser(s, fliser)
+    linjer = [a for a in p["total"] if a["aar"] >= aar0 - 2]
+    kat = [_aar_label(a, r) for a in linjer]
+    y = KURVE_Y + 0.05
+    _tekst(s, X0, y, X1 - X0, 0.22, "Netto cash flow pr. år pr. fond og akkumuleret likviditet",
+           11, fed=True)
+    _kombi(s, X0, y + 0.24, X1 - X0, fod.y() - 0.08 - y - 0.24, kat,
+           _pr_fond(r, p, linjer, "netto"), _kum_likviditet_linjer(p, linjer))
+    fod.tegn(s)
+    return s
+
+
+def akkumuleret_afkast(prs, r, p):
+    """Akkumuleret afkast ved årets udgang stablet pr. fond med porteføljens samlede afkast som
+    linje (arkets række 128-136 og diagram 5)."""
+    s = _slide(prs, r, "Akkumuleret afkast", f"{_metode(p)}, beløb i mio. DKK")
+    fod = Fodnoter()
+    fod.generel(_aar_note(r), "Akkumuleret afkast = alle udlodninger - alle indbetalinger + NAV "
+                "ved årets udgang.", _vaerdi_note(r), _motor_note(p), _handel_note(r))
+    t, slut = r["total"], p["total"][-1]
+    _fliser(s, [("Afkast i dag", beloeb(t["udloddet_dkk"] - t["betalt_dkk"]
+                                        + t["markedsvaerdi_dkk"])),
+                (f"Afkast {p['slut_aar']}", beloeb(slut["afkast_akk"])),
+                (f"TVPI {p['slut_aar']}", gange(_total_tvpi(p))),
+                (f"IRR {p['slut_aar']}", pct(p["total_irr"])),
+                (f"DPI {p['slut_aar']}", gange(slut["dpi"]))])
+    linjer = p["total"]
+    kat = [_aar_label(a, r) for a in linjer]
+    y = KURVE_Y + 0.05
+    _tekst(s, X0, y, X1 - X0, 0.22, "Akkumuleret afkast ved årets udgang pr. fond", 11, fed=True)
+    _kombi(s, X0, y + 0.24, X1 - X0, fod.y() - 0.08 - y - 0.24, kat,
+           _pr_fond(r, p, linjer, "afkast_akk"),
+           [(_serie(p, "I alt"), [_mio(a["afkast_akk"]) for a in linjer], SORT, False)])
+    fod.tegn(s)
+    return s
+
+
+def _foerste(linjer, betingelse, slut_aar):
+    a = next((a for a in linjer if betingelse(a)), None)
+    return str(a["aar"]) if a else f"efter {slut_aar}"
+
+
+def indbetaling_dpi(prs, r, p):
+    """Indbetalingsprocent og DPI ved årets udgang pr. fond og i alt (arkets række 118-153)."""
+    s = _slide(prs, r, "Indbetalingsgrad og DPI", f"{_metode(p)}, i procent og gange")
+    fod = Fodnoter()
+    fod.generel(_aar_note(r), "Indbetalingsgrad = akkumulerede kapitalkald i DKK "
+                "(transaktionskurs) / tilsagn i DKK (dagskurs), som i det gamle ark; i alt er "
+                "vægtet med tilsagnet. DPI = akkumulerede udlodninger / akkumulerede "
+                "indbetalinger.", _motor_note(p), _handel_note(r))
+    t, linjer = r["total"], p["total"]
+    _fliser(s, [("Indbetalt i dag", pct(t["indbetalt_pct"], 0)),
+                ("Resttilsagn i dag", beloeb(t["resttilsagn_dkk"])),
+                ("DPI i dag", gange(t["dpi"])),
+                (f"Indbetalt {p['slut_aar']}", pct(linjer[-1]["indbetalt_pct"], 0)),
+                ("DPI over 1,0x fra", _foerste(linjer, lambda a: (a["dpi"] or 0) >= 1,
+                                               p["slut_aar"]))])
+    kat = [_aar_label(a, r) for a in linjer]
+    farver = _farver(r)
+    y = KURVE_Y + 0.05
+    w = (X1 - X0 - 0.4) / 2
+    hoejde = fod.y() - 0.08 - y - 0.24
+    for i, (overskrift, felt, talformat) in enumerate(
+            (("Indbetalingsgrad ved årets udgang", "indbetalt_pct", "0%"),
+             ("DPI ved årets udgang", "dpi", '0.0"x"'))):
+        serier = []
+        for f, res in p["fonde"].items():
+            aar = {a["aar"]: a for a in res["linjer"]}
+            serier.append((f, [round(aar[a["aar"]][felt], 4)
+                               if a["aar"] in aar and aar[a["aar"]][felt] is not None else None
+                               for a in linjer], farver[f], False))
+        serier.append(("I alt", [round(a[felt], 4) if a[felt] is not None else None
+                                 for a in linjer], SORT, False))
+        x = X0 + i * (w + 0.4)
+        _tekst(s, x, y, w, 0.22, overskrift, 11, fed=True)
+        _linjediagram(s, x, y + 0.24, w, hoejde, kat, serier, talformat)
+    fod.tegn(s)
+    return s
+
+
+def aarligt_afkast(prs, r, p):
+    """Årligt afkast pr. fond i procent og i DKK samt CAGR ved horisonten (arkets række
+    165-180 og 212-218)."""
+    aar0 = r["dato"].year
+    s = _slide(prs, r, "Årligt afkast pr. fond", f"{_metode(p)}, afkast i procent og mio. DKK")
+    fod = Fodnoter()
+    cagr_m = fod.maerke("CAGR = TVPI omregnet til en årlig rente fra fondens første år med "
+                        "indbetaling til exit (eller prognosens udgang), som i det gamle ark. "
+                        "Der er ingen samlet CAGR: over alle fondenes år siger den intet; se IRR.")
+    fod.generel(_aar_note(r), "Afkast = (NAV ultimo - NAV primo + udlodninger - indbetalinger) / "
+                "NAV primo, i DKK. I alt er vægtet med NAV primo.", _motor_note(p))
+    aarene = [a for a in p["total"] if a["aar"] >= aar0 - 1]
+    hoved = ["Fond"] + [_aar_label(a, r) for a in aarene]
+
+    def raekke(navn, linjer, felt, fmt):
+        aar = {a["aar"]: a for a in linjer}
+        return [navn] + [fmt(aar[a["aar"]][felt]) if a["aar"] in aar else IKKE_OPLYST
+                         for a in aarene]
+
+    procent = [hoved + ["CAGR til exit" + cagr_m]]
+    dkk = [hoved]
+    for f, res in p["fonde"].items():
+        procent.append(raekke(f, res["linjer"], "afkast_aar", pct) + [pct(res["linjer"][-1]["cagr"])])
+        dkk.append(raekke(f, res["linjer"], "afkast_aar_dkk", beloeb))
+    procent.append(raekke("I alt", p["total"], "afkast_aar", pct) + [IKKE_OPLYST])
+    dkk.append(raekke("I alt", p["total"], "afkast_aar_dkk", beloeb))
+    n = len(aarene)
+    rh = min(0.24, (fod.y() - Y_TOP - 0.9) / (len(procent) + len(dkk)))
+    pt = 8 if rh >= 0.22 else 7.5
+    y, fuld = Y_TOP, [1.8] + [0.7] * n + [0.8]
+    for overskrift, raekker, bredder in (("Afkast i procent", procent, fuld),
+                                         ("Afkast i mio. DKK", dkk, fuld[:-1])):
+        _tekst(s, X0, y, X1 - X0, 0.22, overskrift, 10.5, fed=True, farve=SAGE)
+        # samme kolonnebredder i begge tabeller, så årene står under hinanden
+        _tabel(s, X0, y + 0.28, (X1 - X0) * sum(bredder) / sum(fuld), raekker, bredder=bredder,
+               just=[V] + [H] * (len(bredder) - 1), raekke_h=rh, pt=pt, hoved=True, total=True,
+               zebra=True)
+        y += 0.28 + rh * len(raekker) + 0.17
+    fod.tegn(s)
+    return s
+
+
 def _aar_tal(v):
     """År med dansk komma og kun de decimaler, der er brug for: 10, 9,75, 12,5."""
     return style._dk(v, 0 if v == int(v) else 2 if v * 2 != int(v * 2) else 1)
@@ -784,7 +955,10 @@ def forudsaetninger(prs, r, p, cfg):
         f"{v.get('navn', k)}: vækst {'+' if v.get('vaekst', 0) >= 0 else ''}"
         f"{pct(v.get('vaekst', 0), 0)}, bow x {style._dk(v.get('bow', 1), 1)}, "
         f"løbende udlodning x {style._dk(v.get('udbytte', 1), 2)}"
+        + (f", kaldsrater x {style._dk(v['kaldsrater'], 1)}" if "kaldsrater" in v else "")
         for k, v in scen.items() if k != "basis") + ".")
+    if p.get("advarsler"):
+        fod.generel("Bemærk: " + "; ".join(p["advarsler"]) + ".")
     fod.tegn(s)
     return s
 
@@ -847,6 +1021,90 @@ def sammenligning(prs, r, p):
            [("Takahashi-Alexander", [_mio(a["netto"]) for a in ta], SAGE, True),
             ("Intern metode", [_mio(ex[a["aar"]]["netto"]) if a["aar"] in ex else None
                                for a in ta], TAUPE, True)], [], stablet=False)
+    fod.tegn(s)
+    return s
+
+
+def valutafoelsomhed(prs, r, p, cfg):
+    """Bilag: prognosens følsomhed for et kursstød på fondsvalutaerne (den nye metode)."""
+    stoed = (cfg.get("generelt") or {}).get("valutastoed", 0.10)
+    raekker_v = valuta_raekker(r, p, stoed)
+    if not raekker_v:
+        return None
+    aar0, slut = r["dato"].year, p["slut_aar"]
+    s = _slide(prs, r, "Bilag: Valutafølsomhed",
+               f"{_metode(p)}, kursstød ±{pct(stoed, 0)}, beløb i mio. DKK")
+    fod = Fodnoter()
+    fod.generel(f"Den nye metode regner i fondens valuta og omregner til dagskurs, så en kurs "
+                f"{pct(stoed, 0)} højere (lavere) gør alle fremtidige beløb i DKK {pct(stoed, 0)} "
+                "større (mindre). Allerede gennemførte betalinger er uændrede. Netto cash flow = "
+                f"udlodninger - kapitalkald fra resten af {aar0} til {slut}.", _kursnote(r))
+    total = {k: sum(x[k] for x in raekker_v) for k in ("markedsvaerdi", "netto", "nav")}
+    mv_i_alt = r["total"]["markedsvaerdi_dkk"]
+    med_nav = abs(total["nav"]) >= 0.05e6          # fondene er typisk udloddet ved horisonten
+    felter = ["markedsvaerdi", "netto"] + (["nav"] if med_nav else [])
+    navne = {"markedsvaerdi": "Markedsværdi", "netto": f"Netto cash flow {aar0}-{slut}",
+             "nav": f"NAV {slut}"}
+    _fliser(s, [("Markedsværdi i fremmed valuta", pct(deling(total["markedsvaerdi"], mv_i_alt), 0))]
+            + [(f"{navne[k]}, ±{pct(stoed, 0)}", "±" + beloeb(abs(stoed * total[k])))
+               for k in felter])
+    hoved = ["Valuta", "Dagskurs"] + [t for k in felter for t in (navne[k], "±")]
+    raekker = [hoved]
+    for x in raekker_v + [dict(valuta="I alt", **total)]:
+        kurs = r["kurser"].get(x["valuta"])
+        raekker.append([x["valuta"], style._dk(kurs["kurs"], 4) if kurs else ""]
+                       + [t for k in felter for t in (beloeb(x[k]), beloeb(abs(stoed * x[k])))])
+    _tekst(s, X0, KURVE_Y + 0.05, X1 - X0, 0.22, "Fremtidige beløb i DKK pr. valuta og ændringen "
+           f"ved et kursstød på {pct(stoed, 0)}", 10.5, fed=True, farve=SAGE)
+    _tabel(s, X0, KURVE_Y + 0.35, X1 - X0, raekker, bredder=[1.2, 1.0] + [1.6, 0.9] * len(felter),
+           just=[V] + [H] * (len(hoved) - 1), raekke_h=0.3, pt=9, hoved=True, total=True,
+           zebra=True)
+    fod.tegn(s)
+    return s
+
+
+def backtest(prs, r, tidligere):
+    """Bilag: en tidligere gemt prognose mod de faktiske kald og udlodninger siden."""
+    if not tidligere:
+        return None
+    bt = backtest_raekker(tidligere, r)
+    motorer = [m for m in ("ta", "excel") if m in tidligere["motorer"]]
+    navne = {"ta": "TA", "excel": "intern"}
+    s = _slide(prs, r, "Bilag: Prognose mod faktisk",
+               f"prognosen pr. {bt['fra']:%d.%m.%Y} mod faktiske betalinger til "
+               f"{bt['til']:%d.%m.%Y}, beløb i mio. DKK")
+    fod = Fodnoter()
+    fod.generel("Faktiske betalinger i DKK til transaktionskurs, prognosen i DKK til dagskursen "
+                "på prognosedatoen. Prognosens beløb pr. kvartal (Takahashi-Alexander) eller "
+                "pr. år (intern metode) er fordelt jævnt over periodens dage, så en del af en "
+                "periode tæller forholdsmæssigt med.", _handel_note(r))
+    t = bt["total"]
+    netto = lambda x, m: x[f"{m}_udlodning"] - x[f"{m}_kald"]
+    fliser = [("Kald, faktisk", beloeb(t["faktisk_kald"])),
+              ("Udlodninger, faktisk", beloeb(t["faktisk_udlodning"])),
+              ("Netto, faktisk", beloeb(netto(t, "faktisk")))]
+    fliser += [(f"Netto, forventet ({navne[m]})", beloeb(netto(t, m))) for m in motorer]
+    _fliser(s, fliser)
+    hoved = ["Fond", "Kald, faktisk"] + [f"Kald, {navne[m]}" for m in motorer]
+    hoved += ["Udlodning, faktisk"] + [f"Udlodning, {navne[m]}" for m in motorer]
+    hoved += ["Netto, faktisk"] + [f"Afvigelse, {navne[m]}" for m in motorer]
+    raekker = [hoved]
+    for x in bt["fonde"] + [t]:
+        raekker.append([x["fond"], beloeb(x["faktisk_kald"])]
+                       + [beloeb(x[f"{m}_kald"]) for m in motorer]
+                       + [beloeb(x["faktisk_udlodning"])]
+                       + [beloeb(x[f"{m}_udlodning"]) for m in motorer]
+                       + [beloeb(netto(x, "faktisk"))]
+                       + [beloeb(netto(x, "faktisk") - netto(x, m)) for m in motorer])
+    fod.generel("Afvigelse = faktisk netto - forventet netto (positiv: bedre likviditet end "
+                "ventet).")
+    n = len(hoved) - 1
+    _tekst(s, X0, KURVE_Y + 0.05, X1 - X0, 0.22, "Kald, udlodninger og netto pr. fond i perioden",
+           10.5, fed=True, farve=SAGE)
+    rh = min(0.28, (fod.y() - KURVE_Y - 0.5) / len(raekker))
+    _tabel(s, X0, KURVE_Y + 0.35, X1 - X0, raekker, bredder=[1.8] + [0.9] * n,
+           just=[V] + [H] * n, raekke_h=rh, pt=8.5 if rh >= 0.25 else 8, hoved=True, total=True,
+           zebra=True)
     fod.tegn(s)
     return s
 
