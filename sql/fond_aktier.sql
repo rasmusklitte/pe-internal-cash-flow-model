@@ -9,7 +9,7 @@ SELECT t.FOND AS fond, t.DATO AS dato,
        SUM(CASE WHEN t.EVENT IN (N'DRAWDOWN', N'CLOSING', N'KØB') THEN ABS(ISNULL(t.OPKRÆVET, 0))
                 WHEN t.EVENT = N'SALG' THEN -ABS(ISNULL(t.OPKRÆVET, 0))
                 ELSE 0 END) AS delta_opkraevet
-FROM dbo.tbl_pe_transactions t
-WHERE t.FOND IN (SELECT DISTINCT FOND FROM dbo.tbl_pe_transactions WHERE NAVN = :navn)
+FROM legacy_compat.tbl_pe_transactions t
+WHERE t.FOND IN (SELECT DISTINCT FOND FROM legacy_compat.tbl_pe_transactions WHERE NAVN = :navn)
 GROUP BY t.FOND, t.DATO
 ORDER BY t.FOND, t.DATO

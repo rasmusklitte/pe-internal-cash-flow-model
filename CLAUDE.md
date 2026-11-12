@@ -29,8 +29,13 @@ python scripts/kalibrer.py [--dato ...] ["CR ApS" ...]  # calibrate TA profiles 
 - `tests/test_db.py` checks every file in `sql/` against that guard.
 - New queries go in `sql/<name>.sql` with `:param` binding and are run with `db.sql_fil("<name>", ...)`.
 - The only `EXEC` path is `db.koer_procedure`. It is restricted to `AFSTEMNINGSPROCEDURER`, legacy procedures that were read in `docs/legacy_sql/` and only touch `#temp` tables, and is used solely by `scripts/afstem.py`.
-- The Excel model used the legacy `dbo` layer. This project reads the same raw tables with its own SELECTs:
-  - `tbl_pe_transactions`, `tbl_pe_fund_nav`, `tbl_pe_stamdata`, `tbl_pe_stamdata_fund`, `fx_rates_nationalbanken`.
+- The Excel model used the legacy `dbo` layer. This project reads the same tables with its own SELECTs, from schema
+  `legacy_compat` (since 2026-11-12): the legacy columns, built by `../pe-internal-fund-data` on its own tables.
+  - `legacy_compat.tbl_pe_transactions`, `tbl_pe_fund_nav`, `tbl_pe_stamdata`, `tbl_pe_stamdata_fund`; only the FX rates
+    still come from `dbo.fx_rates_nationalbanken` (owned by the FX repo).
+  - Compared with dbo for all 113 investors (`data.hent`, 2026-11-12): identical except float noise, one half-cent
+    rounding, and PE II #5272 (a sale of 115,000, not legacy's 120,000: pe-internal-fund-data's decision 2026-11-04).
+  - `scripts/afstem.py` still runs the legacy `dbo` procedures as its reference, so that one investor differs there.
   - The newer `fund`/`rpt` schema used by pe-fund-report describes P&P's own vehicles, not client holdings in the feeders.
   - `tbl_pe_stamdata` has a `PASSWORD` column, so never `SELECT *` from it.
 - The legacy procedure and view definitions are dumped in `docs/legacy_sql/` (re-dump with `sql/00_discovery/definitioner.sql`).

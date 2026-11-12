@@ -11,6 +11,6 @@ SELECT t.TRANSAKTIONSID AS id, t.DATO AS dato, t.FOND AS fond, t.EVENT AS event,
        t.TILSAGN_PROCENT AS tilsagn_pct, t.BELOEB AS beloeb, t.OPKRÆVET AS opkraevet,
        t.RABAT AS rabat, t.TRUE_UP_INTEREST AS true_up, t.TILSAGN_PR_DAGS_DATO AS tilsagn,
        t.BETALT_DKK AS betalt_dkk, t.ANTAL_AKTIER AS aktier
-FROM dbo.tbl_pe_transactions t
+FROM legacy_compat.tbl_pe_transactions t
 WHERE t.NAVN = :navn
 ORDER BY t.FOND, t.DATO, t.TRANSAKTIONSID
