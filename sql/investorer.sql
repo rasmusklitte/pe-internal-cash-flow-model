@@ -1,6 +1,7 @@
 -- Investorer med mindst én transaktion i P&P-fondene.
--- tbl_pe_stamdata har en PASSWORD-kolonne - vælg aldrig med *.
-SELECT DISTINCT CAST(s.ID AS int) AS id, s.NAVN AS navn
-FROM legacy_compat.tbl_pe_stamdata s
-WHERE EXISTS (SELECT 1 FROM legacy_compat.tbl_pe_transactions t WHERE t.NAVN = s.NAVN)
-ORDER BY s.NAVN
+-- Kilde: internal.investor og internal.v_holding_movement (pe-internal-fund-data);
+-- id = legacy_id (tallet i PPI0xx).
+SELECT DISTINCT i.legacy_id AS id, i.legal_name AS navn
+FROM internal.investor i
+WHERE EXISTS (SELECT 1 FROM internal.v_holding_movement m WHERE m.investor_id = i.investor_id)
+ORDER BY i.legal_name
