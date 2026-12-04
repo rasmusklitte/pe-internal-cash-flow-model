@@ -24,20 +24,22 @@ generelt:
 #   loebetid_aar  fondens samlede løbetid fra vintage-datoen
 #   ta            profilnavn fra 'profiler' + evt. afvigelser (kaldsrater, kald_til_aar, bow, udbytte)
 #   excel.rc/rd   {år: sats}; år uden sats er 0. RD = 1 betyder Exit (resten udloddes).
+# vaekst og RC/RD er taget fra assets/alternativer_prognosemodel.xlsm (arket prognosemodel,
+# kolonne S og rækkerne 21-35, indtastet 30.11.2026).
 fonde:
   Private Equity I:
-    vaekst: 0.12
+    vaekst: 0.10
     loebetid_aar: 13
     ta: {profil: Private Equity I}
     excel:
       rc: {}
-      rd: {2026: 0.10, 2027: 0.25, 2028: 0.45, 2029: 0.45, 2030: 0.50, 2031: 0.80, 2032: 1.0}
+      rd: {2027: 0.15, 2028: 0.40, 2029: 0.40, 2030: 0.50, 2031: 0.80, 2032: 1.0}
   Private Equity II:
-    vaekst: 0.12
+    vaekst: 0.11
     loebetid_aar: 11.5
     ta: {profil: Private Equity II}
     excel:
-      rc: {2026: 0.10, 2027: 0.10}
+      rc: {2026: 0.18, 2027: 0.10}
       rd: {2029: 0.10, 2030: 0.35, 2031: 0.50, 2032: 0.60, 2033: 0.80, 2034: 1.0}
   Private Credit I:
     vaekst: 0.11
@@ -45,27 +47,27 @@ fonde:
     ta: {profil: Private Credit I}
     excel:
       rc: {}
-      rd: {2026: 0.20, 2027: 0.40, 2028: 0.50, 2029: 0.80, 2030: 1.0}
+      rd: {2027: 0.30, 2028: 0.50, 2029: 0.80, 2030: 1.0}
   Private Credit II:
-    vaekst: 0.11
+    vaekst: 0.12
     loebetid_aar: 12.5
     ta: {profil: Private Credit II}
     excel:
       rc: {2026: 0.15, 2027: 0.25, 2028: 0.05}
       rd: {2028: 0.10, 2029: 0.30, 2030: 0.30, 2031: 0.30, 2032: 0.60, 2033: 0.80, 2034: 0.80, 2035: 1.0}
   Maritime:
-    vaekst: 0.13
+    vaekst: 0.14
     loebetid_aar: 9.75
     ta: {profil: Maritime}
     excel:
-      rc: {2026: 0.20, 2027: 0.20, 2028: 0.20}
+      rc: {2026: 0.10, 2027: 0.13, 2028: 0.20, 2029: 0.20}
       rd: {2029: 0.20, 2030: 0.40, 2031: 0.50, 2032: 0.50, 2033: 0.50, 2034: 1.0}
   FoF:
     vaekst: 0.12
     loebetid_aar: 10.75
     ta: {profil: FoF}
     excel:
-      rc: {2026: 0.21, 2027: 0.19, 2028: 0.11, 2029: 0.03}
+      rc: {2026: 0.19, 2027: 0.20, 2028: 0.20, 2029: 0.15, 2030: 0.05}
       rd: {2030: 0.04, 2031: 0.10, 2032: 0.10, 2033: 0.20, 2034: 0.20, 2035: 1.0}
 
 # Takahashi-Alexander-profiler.
@@ -75,18 +77,18 @@ fonde:
 #   udbytte       mindste årlige udlodning af NAV (løbende afkast, fx renter)
 # vaekst og loebetid_aar tages fra fonden ovenfor.
 #
-# Hver fond har sin egen profil, kalibreret 29.10.2026 til den interne metode (RC/RD ovenfor),
+# Hver fond har sin egen profil, kalibreret 04.12.2026 til den interne metode (RC/RD ovenfor),
 # så de to metoder giver omtrent samme kald, udlodninger, TVPI og IRR. loebetid_aar ovenfor
 # er sat, så TA udlodder resten i den interne metodes Exit-år. Kalibrér igen, når RC/RD
 # ændres:  python scripts/kalibrer.py  (udskriver nye profiler og løbetider til at indsætte).
 # Kaldsraterne for leveår før i dag påvirker ikke prognosen.
 profiler:
-  Private Equity I:  {kaldsrater: [0.4, 0.45], kald_til_aar: 7, bow: 3.3, udbytte: 0.05}
-  Private Equity II: {kaldsrater: [0.4, 0.45, 0.45, 0.43, 0.41, 0.38], kald_til_aar: 3.75, bow: 3.7, udbytte: 0.0}
-  Private Credit I:  {kaldsrater: [0.3, 0.4], kald_til_aar: 6, bow: 3.2, udbytte: 0.06}
-  Private Credit II: {kaldsrater: [0.3, 0.4, 0.4, 0.75, 0.31, 0.27, 0.28], kald_til_aar: 5.25, bow: 2.8, udbytte: 0.01}
-  Maritime:          {kaldsrater: [0.3, 0.54, 0.28, 0.43, 0.42], kald_til_aar: 3.75, bow: 2.3, udbytte: 0.0}
-  FoF:               {kaldsrater: [0.15, 0.5, 0.2, 0.18, 0.08, 0.04, 0.0], kald_til_aar: 8, bow: 8.0, udbytte: 0.04}
+  Private Equity I:  {kaldsrater: [0.4, 0.45], kald_til_aar: 7, bow: 3.5, udbytte: 0.05}
+  Private Equity II: {kaldsrater: [0.4, 0.45, 0.45, 0.23, 0.2, 0.24, 0.25], kald_til_aar: 4.5, bow: 3.3, udbytte: 0.0}
+  Private Credit I:  {kaldsrater: [0.3, 0.4], kald_til_aar: 6, bow: 4.2, udbytte: 0.06}
+  Private Credit II: {kaldsrater: [0.3, 0.4, 0.4, 0.74, 0.38, 0.33, 0.3, 0.29], kald_til_aar: 5, bow: 2.9, udbytte: 0.01}
+  Maritime:          {kaldsrater: [0.3, 0.28, 0.21, 0.39, 0.54], kald_til_aar: 4.75, bow: 2.4, udbytte: 0.0}
+  FoF:               {kaldsrater: [0.15, 0.53, 0.24, 0.43, 0.43, 0.26, 0.14], kald_til_aar: 11, bow: 8.0, udbytte: 0.05}
 
   # Generiske profiler (fra pe-fund-report/config/cashflow_profiler.yaml). Indtil 29.10.2026
   # brugte fondene dem (Newbury = Secondaries, Park Square = Private credit, Maritime egen

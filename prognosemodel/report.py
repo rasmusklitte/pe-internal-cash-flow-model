@@ -7,7 +7,9 @@ import pandas as pd
 from pptx import Presentation
 
 from . import beregning, data, forudsaetninger, slides
-from .deck import L_FORSIDE, L_SKILLE, L_SLUT, _ny_slide, _ryd_slides, _saet_ph
+from . import master as mst
+from .deck import _ny_slide, _ryd_slides
+from .master import L_FORSIDE, L_SKILLE, L_SLUT
 from .paths import EXPORTS, MASTER, PROGNOSER
 
 MAKS_VERSIONER = 20
@@ -44,17 +46,16 @@ def byg_deck(r, p, cfg, scenarie=None, tidligere=None):
     ny = beregning.prognose(r, cfg, motor="ta", scenarie=scenarie)
     prs = Presentation(str(MASTER))
     _ryd_slides(prs)
-    s = _ny_slide(prs, L_FORSIDE)
-    _saet_ph(s, 0, f"{r['navn']} – alternative investeringer")
-    _saet_ph(s, 1, f"Status og cash flow-prognose pr. {r['dato']:%d.%m.%Y}")
+    mst.forside(_ny_slide(prs, L_FORSIDE), f"{r['navn']} – alternative investeringer",
+                f"Status og cash flow-prognose pr. {r['dato']:%d.%m.%Y}")
     slides.sammendrag(prs, r, p)
     slides.portefoelje(prs, r, p)
     slides.kvartalsafkast_slide(prs, r, p)
 
-    for i, (titel, prog) in enumerate((("Prognose – baseline (intern metode)", baseline),
-                                       ("Prognose – ny metode (Takahashi-Alexander)", ny))):
-        s = _ny_slide(prs, L_SKILLE[i])
-        _saet_ph(s, 0, titel)
+    sektioner = ["Prognose – baseline (intern metode)",
+                 "Prognose – ny metode (Takahashi-Alexander)", "Bilag"]
+    for i, prog in enumerate((baseline, ny)):
+        mst.skilleside(_ny_slide(prs, L_SKILLE[i]), i + 1, sektioner[i])
         slides.likviditetsprognose(prs, r, prog)
         slides.likviditet_pr_fond(prs, r, prog)
         slides.nav_prognose(prs, r, prog)
@@ -63,14 +64,17 @@ def byg_deck(r, p, cfg, scenarie=None, tidligere=None):
         slides.aarligt_afkast(prs, r, prog)
         slides.prognose_pr_fond(prs, r, prog)
 
-    s = _ny_slide(prs, L_SKILLE[2])
-    _saet_ph(s, 0, "Bilag")
+    mst.skilleside(_ny_slide(prs, L_SKILLE[2]), 3, sektioner[2])
     slides.forudsaetninger(prs, r, ny, cfg)
     slides.sammenligning(prs, r, ny)
     slides.valutafoelsomhed(prs, r, ny, cfg)
     slides.backtest(prs, r, tidligere)
     slides.metode(prs, r, ny)
     _ny_slide(prs, L_SLUT)
+    # slides.py tegner på den gamle masters flade; flyt alt over på den nye og sæt
+    # sektionsrubrikken over titlerne (master.py)
+    mst.tilpas(prs)
+    mst.rubrikker(prs, sektioner)
     slides.sidefod(prs, r["navn"])          # til sidst, så sidetallene er endelige
     return prs
 

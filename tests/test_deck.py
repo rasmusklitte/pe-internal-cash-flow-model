@@ -4,7 +4,12 @@ from datetime import date
 import pytest
 from test_data import FOND_AKTIER, FOND_NAV, TR
 
+from pptx import Presentation
+from pptx.enum.shapes import PP_PLACEHOLDER
+
 from prognosemodel import beregning, data, forudsaetninger, report
+from prognosemodel import master as mst
+from prognosemodel.paths import MASTER
 
 
 @pytest.mark.parametrize("motor", ["ta", "excel"])
@@ -34,6 +39,31 @@ def test_deck(motor):
     assert afsnit == ["Prognose – baseline (intern metode)",
                       "Prognose – ny metode (Takahashi-Alexander)"]
 
+    # 2026-masteren: lærredet, rubrikken efter skillesiderne og sidefoden
+    assert round(prs.slide_width / 914400, 2) == 13.33
+    tekst = prs.slide_layouts[mst.L_TEKST]
+
+    def rubrik(s):
+        return [ph.text_frame.text for ph in s.placeholders
+                if ph.placeholder_format.idx == mst.PH_RUBRIK]
+
+    alle = list(prs.slides)
+    assert rubrik(alle[1]) == []                  # før første skilleside
+    assert rubrik(alle[-2]) == ["03  Bilag"]
+    sidst = alle[-2]
+    fod = [ph for ph in sidst.placeholders
+           if ph.placeholder_format.type == PP_PLACEHOLDER.SLIDE_NUMBER]
+    assert sidst.slide_layout == tekst
+    assert fod[0].text_frame.text == f"Test ApS | Side {len(alle) - 1}"
+    # alt indhold står inden for den nye masters margener
+    for s in alle:
+        if s.slide_layout != tekst:
+            continue
+        for sh in s.shapes:
+            if not sh.is_placeholder:
+                assert sh.left >= mst.NY_X0 * 914400 - 1e5, (sh.name, s.shapes.title.text)
+                assert sh.left + sh.width <= mst.NY_X1 * 914400 + 1e5, (sh.name, s.shapes.title.text)
+
 
 def test_uden_tidligere_prognose():
     dato = date(2025, 10, 1)
@@ -46,3 +76,9 @@ def test_uden_tidligere_prognose():
     prs = report.byg_deck(r, beregning.prognose(r, cfg), cfg)
     titler = [s.shapes.title.text for s in prs.slides if s.shapes.title is not None]
     assert "Bilag: Prognose mod faktisk" not in titler
+
+
+def test_master_layouts_har_de_forventede_navne():
+    prs = Presentation(str(MASTER))
+    for idx, navn in mst.LAYOUT_NAVNE.items():
+        assert prs.slide_layouts[idx].name == navn

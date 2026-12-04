@@ -23,13 +23,16 @@ from . import style
 from .beregning import backtest as backtest_raekker
 from .beregning import kommende, likviditetsbehov
 from .beregning import valutafoelsomhed as valuta_raekker
-from .deck import BROED_FONT, L_TEKST, _fjern_tomme_ph, _ny_slide, _saet_ph
+from . import master as mst
+from .deck import BROED_FONT, _fjern_tomme_ph, _ny_slide, _saet_ph
+from .master import L_TEKST
 from .noegletal import deling, kaedet, kvartalsafkast
 
 IKKE_OPLYST = "n/a"
 INGEN_TABELSTIL = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"   # "No Style, No Grid"
 
-# Indholdsfladen på Layout_basic_2 (tommer)
+# Indholdsfladen på den gamle masters Layout_basic_2 (tommer); master.tilpas() flytter det
+# færdige deck over på den nye master (PPIM_slidemaster_2026.pptx)
 X0, X1 = 0.66, 11.04
 Y_UNDERTITEL, Y_TOP, Y_NOTER = 0.86, 1.22, 5.90
 FLISE_Y, FLISE_H = 1.12, 0.62
@@ -202,7 +205,9 @@ def _tabel(slide, x, y, w, raekker, bredder, just, raekke_h, pt, hoved=False, to
     return tbl
 
 
-NOTE_TEGN, NOTE_LINJE, NOTE_BUND = 200, 0.118, 6.28
+# tegn pr. linje i noterne ved 7 pt i hele bredden; hellere for lavt. På den nye master er
+# linjen 14 % bredere og skriften 3 % større (master.SX / master.SKRIFT): 200 -> 215
+NOTE_TEGN, NOTE_LINJE, NOTE_BUND = 215, 0.118, 6.28
 SUPERSKRIFT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
@@ -1122,6 +1127,7 @@ def sidefod(prs, investor_navn):
         s.shapes.clone_placeholder(ph_layout)
         ph = next(ph for ph in s.placeholders
                   if ph.placeholder_format.type == PP_PLACEHOLDER.SLIDE_NUMBER)
+        mst.sidefod_bredde(ph)
         para = ph.text_frame.paragraphs[0]
         navn = para.add_run()
         navn.text, navn.font.bold = investor_navn, True

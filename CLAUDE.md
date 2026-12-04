@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Purpose
 
-A Python rebuild of the old Excel cash-flow forecast `assets/alternativer_prognosemodel.xlsm` for one investor across P&P's six feeder funds (Private Equity I/II, Private Credit I/II, Maritime, FoF). It produces an editable PowerPoint deck on the PPIM slide master (same look as `../pe-fund-report`) plus a `_data.xlsx` audit workbook.
+A Python rebuild of the old Excel cash-flow forecast `assets/alternativer_prognosemodel.xlsm` for one investor across P&P's six feeder funds (Private Equity I/II, Private Credit I/II, Maritime, FoF). It produces an editable PowerPoint deck on the 2026 PPIM slide master (`assets/PPIM_slidemaster_2026.pptx`, same look as `../pe-fund-report`) plus a `_data.xlsx` audit workbook.
 
 ## Commands
 
@@ -81,7 +81,7 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
     - The calibration sums all investors per fund (both engines are linear).
     - It fits the yearly calls/distributions plus TVPI/IRR, and sets the life so that TA exits in the internal method's Exit year.
     - Rerun `scripts/kalibrer.py` and paste its output whenever RC/RD change.
-    - The remaining IRR gap (≤ ~0.7 pp) is structural: the internal method grows from NAV at 31.12 of last year, while TA grows from today's market value.
+    - The remaining IRR gap (≤ ~0.9 pp, FoF ~1.5 pp at the 04.12.2026 calibration) is structural: the internal method grows from NAV at 31.12 of last year, while TA grows from today's market value.
   - The `excel` engine is shown on slides as "Intern metode". Its RC/RD rates reflect the liquidity expectations the funds have communicated, so slide text describes it that way and not as "the old Excel sheet".
 - **Deck order (`report.byg_deck`):**
   - Shared status slides (summary, per fund, quarterly returns) use the engine from `generelt.motor` / `--motor`.
@@ -93,7 +93,12 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
 - **Inputs:** all inputs belong in the yaml, and the defaults must reproduce the Excel sheet. The internal method's numbers must not change without a yaml switch.
 - **`slides.py`** has one function per slide.
   - Its building blocks (`_tabel`, `Fodnoter`, `_diagramakser`, `_linjeplot` for column+line combos, `sidefod`, Danish number formats) are lifted from pe-fund-report's `slides.py`.
-  - `deck.py` and `style.py` are byte-identical copies shared across the PE repos; don't edit them.
+  - `deck.py` and `style.py` are byte-identical copies shared across the PE repos; don't edit them. `deck.py`'s layout indices describe the old master, so layouts come from `master.py` instead.
+- **Slide master:** `master.py` is copied from `pe-fund-report/pe_fund_report/master.py` (keep the two in step).
+  - `slides.py` still draws in inches on the old master's `Layout_basic_2` canvas (`X0/X1`, `Y_*`, 11.69 × 6.57 in).
+  - At the end of `report.byg_deck`, `master.tilpas` moves every non-placeholder shape on `L_TEKST` slides onto the 2026 canvas (13.33 × 7.5 in): ×1.14 horizontally, ×1.03 vertically, fonts ×1.03.
+  - Then `master.rubrikker` sets the section kicker (»01  Prognose – baseline …«) over the titles after each divider, and `slides.sidefod` runs last.
+  - The cover and dividers use `master.forside` / `master.skilleside`. So keep drawing in old inches.
 
 ## Conventions
 
