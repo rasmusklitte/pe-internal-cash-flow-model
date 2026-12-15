@@ -1,6 +1,7 @@
 """Kalibrering af TA-profilerne til den interne metode (konstruerede data, ingen database)."""
 from datetime import date
 
+import db_forudsaetninger
 import pytest
 from test_data import FOND_AKTIER, FOND_NAV, TR
 
@@ -19,7 +20,7 @@ def pos():
 
 @pytest.fixture
 def cfg():
-    return forudsaetninger.indlaes()
+    return db_forudsaetninger.cfg()
 
 
 def test_samlet_er_summen(pos, cfg):

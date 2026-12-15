@@ -34,7 +34,7 @@ def main():
     ap.add_argument("investorer", nargs="*", help="standard: alle investorer")
     ap.add_argument("--dato", type=date.fromisoformat, default=date.today())
     a = ap.parse_args()
-    cfg = forudsaetninger.indlaes()
+    cfg = forudsaetninger.hent(a.dato)      # yaml'en + databasens vækst og RC/RD pr. dato
     slut_aar = a.dato.year + (cfg.get("generelt") or {}).get("horisont_aar", 10) - 1
     navne = a.investorer or list(data.investorer()["navn"])
     pr_fond = {}

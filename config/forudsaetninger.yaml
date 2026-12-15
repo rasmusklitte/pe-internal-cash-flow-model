@@ -9,7 +9,12 @@
 #          Kræver ingen årlig vedligeholdelse - standard i decket.
 #   excel  Intern metode (som i det gamle Excel-ark): RC (andel af tilsagnet) og RD (andel af
 #          NAV året før) pr. kalenderår, sat ud fra fondenes meldinger om forventet likviditet.
-#          RC/RD skal rulles frem hvert år.
+#
+# Den interne metodes satser står IKKE her, men i PE-databasen: P&P's forventede afkast
+# (vækst, bruges af begge motorer) og RC/RD pr. fond og kalenderår, i internal.prognosis_*
+# (pe-internal-fund-data, V034). Prognosen bruger den revision, der gælder på
+# prognosedatoen (sql/forudsaetninger.sql). Nye eller rullede satser skrives med peint i
+# pe-internal-fund-data (tørkørsel, så --commit); RD = 1 betyder Exit.
 
 generelt:
   motor: ta              # ta | excel
@@ -19,65 +24,38 @@ generelt:
   backtest_min_dage: 90  # bilaget "Prognose mod faktisk" bruger den nyeste gemte prognose,
                          # der er mindst så mange dage gammel (exports/prognoser/)
 
-# Pr. fond (navnet som i tbl_pe_stamdata_fund.FOND).
-#   vaekst        P&P's forventede årlige afkast (G), bruges af begge motorer
-#   loebetid_aar  fondens samlede løbetid fra vintage-datoen
+# Pr. fond (navnet som i internal.fund.legacy_name).
+#   loebetid_aar  TA-motorens løbetid fra vintage-datoen (kalibreret, se profilerne nedenfor;
+#                 ikke fondens kontraktlige løbetid i databasen)
 #   ta            profilnavn fra 'profiler' + evt. afvigelser (kaldsrater, kald_til_aar, bow, udbytte)
-#   excel.rc/rd   {år: sats}; år uden sats er 0. RD = 1 betyder Exit (resten udloddes).
-# vaekst og RC/RD er taget fra assets/alternativer_prognosemodel.xlsm (arket prognosemodel,
-# kolonne S og rækkerne 21-35, indtastet 30.11.2026).
 fonde:
   Private Equity I:
-    vaekst: 0.10
     loebetid_aar: 13
     ta: {profil: Private Equity I}
-    excel:
-      rc: {}
-      rd: {2027: 0.15, 2028: 0.40, 2029: 0.40, 2030: 0.50, 2031: 0.80, 2032: 1.0}
   Private Equity II:
-    vaekst: 0.11
     loebetid_aar: 11.5
     ta: {profil: Private Equity II}
-    excel:
-      rc: {2026: 0.18, 2027: 0.10}
-      rd: {2029: 0.10, 2030: 0.35, 2031: 0.50, 2032: 0.60, 2033: 0.80, 2034: 1.0}
   Private Credit I:
-    vaekst: 0.11
     loebetid_aar: 10
     ta: {profil: Private Credit I}
-    excel:
-      rc: {}
-      rd: {2027: 0.30, 2028: 0.50, 2029: 0.80, 2030: 1.0}
   Private Credit II:
-    vaekst: 0.12
     loebetid_aar: 12.5
     ta: {profil: Private Credit II}
-    excel:
-      rc: {2026: 0.15, 2027: 0.25, 2028: 0.05}
-      rd: {2028: 0.10, 2029: 0.30, 2030: 0.30, 2031: 0.30, 2032: 0.60, 2033: 0.80, 2034: 0.80, 2035: 1.0}
   Maritime:
-    vaekst: 0.14
     loebetid_aar: 9.75
     ta: {profil: Maritime}
-    excel:
-      rc: {2026: 0.10, 2027: 0.13, 2028: 0.20, 2029: 0.20}
-      rd: {2029: 0.20, 2030: 0.40, 2031: 0.50, 2032: 0.50, 2033: 0.50, 2034: 1.0}
   FoF:
-    vaekst: 0.12
     loebetid_aar: 10.75
     ta: {profil: FoF}
-    excel:
-      rc: {2026: 0.19, 2027: 0.20, 2028: 0.20, 2029: 0.15, 2030: 0.05}
-      rd: {2030: 0.04, 2031: 0.10, 2032: 0.10, 2033: 0.20, 2034: 0.20, 2035: 1.0}
 
 # Takahashi-Alexander-profiler.
 #   kaldsrater    årlig andel af resttilsagnet pr. leveår (sidste gentages)
 #   kald_til_aar  ingen kald efter dette leveår
 #   bow           udlodningskurvens form: højere = senere udlodninger
 #   udbytte       mindste årlige udlodning af NAV (løbende afkast, fx renter)
-# vaekst og loebetid_aar tages fra fonden ovenfor.
+# vaekst tages fra databasen og loebetid_aar fra fonden ovenfor.
 #
-# Hver fond har sin egen profil, kalibreret 04.12.2026 til den interne metode (RC/RD ovenfor),
+# Hver fond har sin egen profil, kalibreret 04.12.2026 til den interne metode (RC/RD i databasen),
 # så de to metoder giver omtrent samme kald, udlodninger, TVPI og IRR. loebetid_aar ovenfor
 # er sat, så TA udlodder resten i den interne metodes Exit-år. Kalibrér igen, når RC/RD
 # ændres:  python scripts/kalibrer.py  (udskriver nye profiler og løbetider til at indsætte).
@@ -110,7 +88,8 @@ scenarier:
   staerk: {navn: Stærkt marked, vaekst: 0.04, bow: 0.8}
   stress: {navn: Likviditetsstress, vaekst: -0.06, kaldsrater: 1.5, bow: 1.5, udbytte: 0.5}
 
-# Afvigelser for enkelte investorer (samme nøgler som under fonde).
+# Afvigelser for enkelte investorer: nøglerne under fonde plus vaekst og excel.rc/rd, der
+# overstyrer databasens satser for netop den investor.
 investorer: {}
 #  "CR ApS":
 #    Maritime: {vaekst: 0.10}

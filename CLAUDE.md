@@ -37,6 +37,11 @@ python scripts/kalibrer.py [--dato ...] ["CR ApS" ...]  # calibrate TA profiles 
     own words (`beloeb`, `opkraevet`, `tilsagn`, `aktier`; events BUY / SELL / INCREASE as KØB / SALG / FORHØJELSE)
     and cast amounts to float, as the model computes. Only the FX rates still come from `dbo.fx_rates_nationalbanken`
     (owned by the FX repo).
+  - The internal method's assumptions (growth, RC/RD per fund and calendar year) are read from
+    `internal.fn_prognosis_assumption(:dato)` (`sql/forudsaetninger.sql`; tables `internal.prognosis_fund_assumption`
+    / `internal.prognosis_rate`, V034 in pe-internal-fund-data, applied 2026-12-04). Revisions are kept by
+    `valid_from` (2026-10-18, 2026-11-30, 2026-12-15: RC only, PE II, PC II and Maritime, from `assets/alternativer_prognosemodel_v2.xlsm`); the forecast uses the one in force on its date. They are written only with
+    `peint` in pe-internal-fund-data, never from here.
   - Compared with dbo for all 113 investors (`data.hent`, 2026-11-12): identical except float noise, one half-cent
     rounding, and PE II #5272 (a sale of 115,000, not legacy's 120,000: pe-internal-fund-data's decision 2026-11-04).
     The move to the internal names (2026-11-13): identical for all 113, to the last float bit.
@@ -72,25 +77,30 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
 - **`beregning.py`** gives both engines one output shape per fund: yearly `linjer` with actual years, then the current year (YTD + rest), then forecast years.
   - It also produces horizon IRR/TVPI, totals and the base/weak/strong scenarios.
   - The Excel engine always runs too, for the comparison slide.
-- **`forudsaetninger.py` + `config/forudsaetninger.yaml`** hold all assumptions: per-fund growth, life, TA profile and Excel RC/RD per calendar year, TA profiles, scenarios and per-investor overrides.
-  - Validation is strict: unknown keys or rates outside 0..1 raise an error.
+- **`forudsaetninger.py`** assembles the assumptions from two sources:
+  - The database (see above): per-fund growth (used by both engines) and the internal method's RC/RD per calendar year. `forudsaetninger.hent(dato)` = the yaml + `med_database` (pure; sets `vaekst`, `excel.rc/rd` and `gyldig_fra` per fund). `report.byg` and `scripts/kalibrer.py` use it.
+  - `config/forudsaetninger.yaml`: per-fund TA profile and `loebetid_aar`, the TA profiles, scenarios, general settings and per-investor overrides (which may still override `vaekst`/`excel` for one investor). The yaml's `fonde` must not hold `vaekst` or `excel`.
+  - Validation is strict: unknown keys or rates outside 0..1 raise an error (yaml and database rows alike). No revision in force on the date is an error.
+  - Tests run without the database: `tests/db_forudsaetninger.py` holds the 2026-11-30 revision in the SQL file's shape.
+  - The assumptions slide cites the revision date, and the backtest snapshot stores it per fund (`forudsaetninger`).
   - `forudsaetninger.kontroller_rc_rd` (called from `beregning.prognose`) raises an error when a fund with value left has no RC/RD for the current year or later (rates not rolled forward). It warns when a fund has no Exit (RD = 1) within the horizon.
   - The `stress` scenario (liquidity stress) feeds the "Behov, likviditetsstress" tile.
-  - The Excel RC/RD rates are per calendar year and must be rolled forward yearly.
+  - The Excel RC/RD rates are per calendar year and must be rolled forward yearly (a new revision in the database).
   - Each fund has its own TA profile (named after the fund), plus a `loebetid_aar` that `kalibrering.py` calibrated to the internal method. The generic profiles are kept for switching back.
     - The calibration sums all investors per fund (both engines are linear).
     - It fits the yearly calls/distributions plus TVPI/IRR, and sets the life so that TA exits in the internal method's Exit year.
-    - Rerun `scripts/kalibrer.py` and paste its output whenever RC/RD change.
+    - Rerun `scripts/kalibrer.py` and paste its output whenever RC/RD change. Not yet done for the 2026-12-15 revision.
     - The remaining IRR gap (≤ ~0.9 pp, FoF ~1.5 pp at the 04.12.2026 calibration) is structural: the internal method grows from NAV at 31.12 of last year, while TA grows from today's market value.
   - The `excel` engine is shown on slides as "Intern metode". Its RC/RD rates reflect the liquidity expectations the funds have communicated, so slide text describes it that way and not as "the old Excel sheet".
 - **Deck order (`report.byg_deck`):**
-  - Shared status slides (summary, per fund, quarterly returns) use the engine from `generelt.motor` / `--motor`.
+  - Slide 3 is net liquidity per fund, always on the internal method (engine `excel`, no scenarios). The other shared status slides (summary, per fund, quarterly returns) use the engine from `generelt.motor` / `--motor`.
+  - The net liquidity slide shows yearly net per fund with segment labels, the yearly net as a line, and a zoom panel (current year to date, rest of year, next year) next to a cream band behind those two years.
   - Then two forecast sections, each with the calls/distributions, net liquidity per fund, NAV/liquidity, cumulative return, paid-in %/DPI, yearly return/CAGR and per-fund slides (the middle ones mirror the Excel sheet's rows 67-218, derived in `beregning.kumuler`): first the baseline ("Intern metode", engine `excel`), then the new method (Takahashi-Alexander, scenario from `--scenarie`). Each slide's subtitle names its method.
   - Then the appendix: assumptions, the two methods compared, FX sensitivity (`generelt.valutastoed`), "Prognose mod faktisk" (backtest) and method.
 - **Backtest:** every `report.byg` run saves both engines' future flows to `exports/prognoser/<investor>_<dato>.json` (`beregning.snapshot`).
   - The next run uses the newest snapshot at least `generelt.backtest_min_dage` old and compares it with actual payments (`beregning.backtest`, amounts pro rata by days).
   - With no snapshot, the slide is left out.
-- **Inputs:** all inputs belong in the yaml, and the defaults must reproduce the Excel sheet. The internal method's numbers must not change without a yaml switch.
+- **Inputs:** the internal method's rates belong in the database, the model's own settings in the yaml; together they must reproduce the Excel sheet. The internal method's numbers must not change without a new database revision or a yaml switch.
 - **`slides.py`** has one function per slide.
   - Its building blocks (`_tabel`, `Fodnoter`, `_diagramakser`, `_linjeplot` for column+line combos, `sidefod`, Danish number formats) are lifted from pe-fund-report's `slides.py`.
   - `deck.py` and `style.py` are byte-identical copies shared across the PE repos; don't edit them. `deck.py`'s layout indices describe the old master, so layouts come from `master.py` instead.

@@ -1,5 +1,12 @@
-"""config/forudsaetninger.yaml: indlæsning, validering og opslag pr. investor og fond."""
+"""Forudsætningerne: indlæsning, validering og opslag pr. investor og fond.
+
+Den interne metodes satser (vækst og RC/RD pr. fond og år) står i PE-databasen
+(internal.prognosis_*, skrives med peint i pe-internal-fund-data) og hentes gældende pr.
+prognosedatoen (hent / med_database). Resten - TA-profiler, løbetider, scenarier, generelle
+indstillinger og investorafvigelser - står i config/forudsaetninger.yaml.
+"""
 import copy
+from datetime import date
 
 import yaml
 
@@ -8,7 +15,10 @@ from .prognose_ta import FELTER as TA_FELTER
 
 TOP = {"generelt", "fonde", "profiler", "scenarier", "investorer"}
 GENERELT = {"motor", "scenarie", "horisont_aar", "valutastoed", "backtest_min_dage"}
-FOND = {"vaekst", "loebetid_aar", "ta", "excel"}
+# fondene i yaml'en; vaekst og excel (RC/RD) kommer fra databasen (med_database)
+FOND = {"loebetid_aar", "ta"}
+# en investors afvigelser kan også overstyre databasens vækst og RC/RD
+INVESTOR_FOND = FOND | {"vaekst", "excel"}
 EXCEL = {"rc", "rd"}
 TA_AFVIGELSER = {"profil", "kaldsrater", "kald_til_aar", "bow", "udbytte"}
 PROFIL = {"kaldsrater", "kald_til_aar", "bow", "udbytte"}
@@ -27,8 +37,8 @@ def _sats(v, hvor):
         raise ValueError(f"{hvor}: {v!r} skal være et tal mellem 0 og 1")
 
 
-def _tjek_fond(f, hvor, profiler):
-    _ukendte(f, FOND, hvor)
+def _tjek_fond(f, hvor, profiler, tilladte=FOND):
+    _ukendte(f, tilladte, hvor)
     if "vaekst" in f and not isinstance(f["vaekst"], (int, float)):
         raise ValueError(f"{hvor}.vaekst skal være et tal")
     ta = f.get("ta") or {}
@@ -69,13 +79,55 @@ def valider(cfg):
         _tjek_fond(f, f"fonde.{fond}", profiler)
     for inv, fonde in (cfg.get("investorer") or {}).items():
         for fond, f in (fonde or {}).items():
-            _tjek_fond(f, f"investorer.{inv}.{fond}", profiler)
+            _tjek_fond(f, f"investorer.{inv}.{fond}", profiler, INVESTOR_FOND)
     return cfg
 
 
 def indlaes(sti=FORUDSAETNINGER):
     with open(sti, encoding="utf-8") as fh:
         return valider(yaml.safe_load(fh) or {})
+
+
+def med_database(cfg, rk):
+    """cfg med den interne metodes satser fra databasen lagt ind under fonde.
+
+    rk er sql/forudsaetninger.sql (én række pr. fond og år: fond, gyldig_fra, vaekst, aar, rc,
+    rd). Hver fond får vaekst, excel.rc/rd (kun år med en sats) og gyldig_fra (revisionens
+    dato); satserne valideres som i yaml'en.
+    """
+    ud = copy.deepcopy(cfg)
+    fonde = ud.setdefault("fonde", {})
+    for fond, g in rk.groupby("fond", sort=False):
+        hvor = f"databasen ({fond})"
+        if g["gyldig_fra"].nunique() != 1 or g["vaekst"].nunique() != 1:
+            raise ValueError(f"{hvor}: mere end én revision pr. dato")
+        if g["aar"].duplicated().any():
+            raise ValueError(f"{hvor}: samme år flere gange")
+        vaekst = float(g["vaekst"].iloc[0])
+        if not -1 < vaekst < 1:
+            raise ValueError(f"{hvor}: vækst {vaekst!r} er urimelig")
+        excel = {"rc": {}, "rd": {}}
+        for a in g.itertuples():
+            for k in excel:
+                sats = float(getattr(a, k))
+                _sats(sats, f"{hvor}.{k}[{a.aar}]")
+                if sats:
+                    excel[k][int(a.aar)] = sats
+        gyldig = g["gyldig_fra"].iloc[0]
+        f = fonde.setdefault(fond, {})
+        f.update(vaekst=vaekst, excel=excel,
+                 gyldig_fra=gyldig if isinstance(gyldig, date) else date.fromisoformat(str(gyldig)[:10]))
+    return ud
+
+
+def hent(dato):
+    """yaml'en plus databasens satser gældende pr. dato (læser databasen)."""
+    from . import data
+    rk = data.forudsaetninger(dato)
+    if rk.empty:
+        raise ValueError(f"Ingen forudsætninger i databasen (internal.prognosis_*) gældende pr. "
+                         f"{dato:%d.%m.%Y}")
+    return med_database(indlaes(), rk)
 
 
 def _flet(a, b):
@@ -94,6 +146,9 @@ def for_fond(cfg, fond, investor=None):
     basis = (cfg.get("fonde") or {}).get(fond)
     if basis is None:
         raise ValueError(f"Ingen forudsætninger for fonden {fond!r} i forudsaetninger.yaml")
+    if "vaekst" not in basis:
+        raise ValueError(f"Ingen vækst og RC/RD for fonden {fond!r} i databasen "
+                         "(internal.prognosis_*) pr. prognosedatoen")
     egne = ((cfg.get("investorer") or {}).get(investor) or {}).get(fond) or {}
     f = _flet(basis, egne)
     ta = dict(f.get("ta") or {})
@@ -106,7 +161,8 @@ def for_fond(cfg, fond, investor=None):
     excel = f.get("excel") or {}
     afvig = sorted(_stier(egne))
     return dict(vaekst=f["vaekst"], loebetid_aar=f["loebetid_aar"], profil=profil, ta=params,
-                rc=dict(excel.get("rc") or {}), rd=dict(excel.get("rd") or {}), afvigelser=afvig)
+                rc=dict(excel.get("rc") or {}), rd=dict(excel.get("rd") or {}), afvigelser=afvig,
+                gyldig_fra=basis.get("gyldig_fra"))
 
 
 def kontroller_rc_rd(r, fs, slut_aar):
@@ -124,7 +180,7 @@ def kontroller_rc_rd(r, fs, slut_aar):
             continue
         if not [a for a in (*x["rc"], *x["rd"]) if a >= aar0]:
             raise ValueError(f"{f['fond']}: ingen RC/RD-satser for {aar0} eller senere i "
-                             "forudsaetninger.yaml - rul satserne frem")
+                             "databasen (internal.prognosis_rate) - rul satserne frem med peint")
         exit_aar = [a for a, v in x["rd"].items() if v >= 1 and aar0 <= a <= slut_aar]
         if f["markedsvaerdi_dkk"] and not exit_aar:
             advarsler.append(f"{f['fond']}: ingen Exit (RD = 100 %) i {aar0}-{slut_aar} i den "

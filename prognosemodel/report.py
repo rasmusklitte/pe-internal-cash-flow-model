@@ -18,7 +18,7 @@ MAKS_VERSIONER = 20
 def byg(investor, dato=None, motor=None, scenarie=None, out=None, med_data=True):
     """Hent data, kør prognosen og gem decket. Returnerer stien til decket."""
     dato = dato or date.today()
-    cfg = forudsaetninger.indlaes()
+    cfg = forudsaetninger.hent(dato)        # yaml'en + databasens vækst og RC/RD pr. dato
     r = data.hent(investor, dato)
     p = beregning.prognose(r, cfg, motor=motor, scenarie=scenarie)
     for a in p["advarsler"]:
@@ -49,6 +49,7 @@ def byg_deck(r, p, cfg, scenarie=None, tidligere=None):
     mst.forside(_ny_slide(prs, L_FORSIDE), f"{r['navn']} – alternative investeringer",
                 f"Status og cash flow-prognose pr. {r['dato']:%d.%m.%Y}")
     slides.sammendrag(prs, r, p)
+    slides.likviditet_pr_fond(prs, r, baseline)     # altid den interne metode
     slides.portefoelje(prs, r, p)
     slides.kvartalsafkast_slide(prs, r, p)
 

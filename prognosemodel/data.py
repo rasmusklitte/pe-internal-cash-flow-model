@@ -33,6 +33,11 @@ def investorer():
     return db.sql_fil("investorer")
 
 
+def forudsaetninger(dato):
+    """Den interne metodes vækst og RC/RD gældende pr. dato (sql/forudsaetninger.sql)."""
+    return db.sql_fil("forudsaetninger", dato=dato)
+
+
 def normaliser(navn):
     """Små bogstaver uden tegnsætning: 'C.R. ApS', 'cr aps' og 'CR  APS' bliver ens."""
     s = re.sub(r"[.,/']", "", str(navn).casefold().replace("-", " "))

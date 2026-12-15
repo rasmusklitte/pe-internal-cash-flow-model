@@ -223,8 +223,10 @@ def snapshot(r, prognoser):
     """Prognosens fremtidige betalinger pr. motor og fond (DKK), så en senere kørsel kan
     sammenligne med de faktiske (backtest). prognoser = {motor: prognose()}; datoer som tekst.
 
-    dict(investor, dato, motorer={motor: {fond: [(fra, til, kald, udlodning)]}}): beløbene for
-    perioden fra (ekskl.) til til (inkl.), dvs. et kvartal (ta) eller resten af året (excel).
+    dict(investor, dato, motorer={motor: {fond: [(fra, til, kald, udlodning)]}},
+    forudsaetninger={fond: gyldig_fra}): beløbene for perioden fra (ekskl.) til til (inkl.),
+    dvs. et kvartal (ta) eller resten af året (excel); forudsaetninger er datoen for den
+    revision af databasens vækst og RC/RD, prognosen bygger på.
     """
     dato = r["dato"]
     motorer = {}
@@ -244,7 +246,13 @@ def snapshot(r, prognoser):
                          for a in kommende(res["linjer"], dato.year, len(res["linjer"]))]
             motorer[m][f["fond"]] = [(fra.isoformat(), til.isoformat(), k, u)
                                      for fra, til, k, u in flows]
-    return dict(investor=r["navn"], dato=dato.isoformat(), motorer=motorer)
+    gyldig = {}
+    for p in prognoser.values():
+        for fond, fs in (p.get("forudsaetninger") or {}).items():
+            if fs.get("gyldig_fra"):
+                gyldig[fond] = fs["gyldig_fra"].isoformat()
+    return dict(investor=r["navn"], dato=dato.isoformat(), motorer=motorer,
+                forudsaetninger=gyldig)
 
 
 def _andel(fra, til, periode_fra, periode_til):

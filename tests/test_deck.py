@@ -1,13 +1,14 @@
 """Hele decket bygget af konstruerede data (ingen database): alle slides kommer med."""
 from datetime import date
 
+import db_forudsaetninger
 import pytest
 from test_data import FOND_AKTIER, FOND_NAV, TR
 
 from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER
 
-from prognosemodel import beregning, data, forudsaetninger, report
+from prognosemodel import beregning, data, report
 from prognosemodel import master as mst
 from prognosemodel.paths import MASTER
 
@@ -20,7 +21,7 @@ def test_deck(motor):
              underliggende_fond="Testfond III")
     r = dict(navn="Test ApS", dato=dato, fonde=[p], solgte=[],
              kurser={"USD": dict(dato=dato, kurs=7.0)}, total=data.total([p]))
-    cfg = forudsaetninger.indlaes()
+    cfg = db_forudsaetninger.cfg()
     prog = beregning.prognose(r, cfg, motor=motor)
     tidligere = beregning.snapshot(dict(r, dato=date(2025, 1, 1)),
                                    {m: beregning.prognose(r, cfg, motor=m) for m in ("ta", "excel")})
@@ -30,8 +31,11 @@ def test_deck(motor):
               "Bilag: To prognosemetoder", "Bilag: Valutafølsomhed",
               "Bilag: Prognose mod faktisk"):
         assert t in titler
+    # netto likviditet er slide 3 (efter forside og sammendrag) og står også i begge afsnit
+    assert prs.slides[2].shapes.title.text == "Netto likviditet pr. fond"
+    assert titler.count("Netto likviditet pr. fond") == 3
     # prognosen står i to afsnit: baseline først, så den nye metode
-    for t in ("Forventede kapitalkald og udlodninger", "Netto likviditet pr. fond",
+    for t in ("Forventede kapitalkald og udlodninger",
               "Forventet NAV og likviditet", "Akkumuleret afkast", "Indbetalingsgrad og DPI",
               "Årligt afkast pr. fond", "Prognose pr. fond"):
         assert titler.count(t) == 2
@@ -72,7 +76,7 @@ def test_uden_tidligere_prognose():
              underliggende_fond="Testfond III")
     r = dict(navn="Test ApS", dato=dato, fonde=[p], solgte=[],
              kurser={"USD": dict(dato=dato, kurs=7.0)}, total=data.total([p]))
-    cfg = forudsaetninger.indlaes()
+    cfg = db_forudsaetninger.cfg()
     prs = report.byg_deck(r, beregning.prognose(r, cfg), cfg)
     titler = [s.shapes.title.text for s in prs.slides if s.shapes.title is not None]
     assert "Bilag: Prognose mod faktisk" not in titler
