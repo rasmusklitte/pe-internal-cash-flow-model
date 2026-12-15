@@ -3,6 +3,7 @@ import datetime as dt
 from functools import lru_cache
 
 import openpyxl
+import pytest
 
 from prognosemodel.paths import WORKBOOK
 
@@ -12,7 +13,10 @@ AAR_KOLONNER = "EFGHIJKLMNOPQRSTU"  # 2019..2035
 
 @lru_cache(maxsize=1)
 def celler():
-    """{koordinat: værdi} for arket prognosemodel."""
+    """{koordinat: værdi} for arket prognosemodel. Arket er ikke i git (investordata):
+    mangler det, springes testen over."""
+    if not WORKBOOK.exists():
+        pytest.skip(f"{WORKBOOK.name} findes ikke lokalt")
     wb = openpyxl.load_workbook(WORKBOOK, read_only=True, data_only=True)
     try:
         ud = {}

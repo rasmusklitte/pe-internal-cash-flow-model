@@ -223,3 +223,6 @@ __marimo__/
 exports/
 log/
 ~$*
+
+# Excel workbooks (contain investor data): local only
+assets/*.xls*

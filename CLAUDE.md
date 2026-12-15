@@ -20,7 +20,7 @@ python scripts/afstem.py ["CR ApS" ...]                # reconcile against the l
 python scripts/kalibrer.py [--dato ...] ["CR ApS" ...]  # calibrate TA profiles to the internal method (DB)
 ```
 
-`exports/` and `log/` are git-ignored: they contain investor data.
+`exports/`, `log/` and the Excel workbooks (`assets/*.xls*`) are git-ignored: they contain investor data. Never commit a workbook. The tests that reconcile against `assets/alternativer_prognosemodel.xlsm` are skipped when the file is missing.
 
 ## Database: read-only, always
 
@@ -89,7 +89,7 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
   - Each fund has its own TA profile (named after the fund), plus a `loebetid_aar` that `kalibrering.py` calibrated to the internal method. The generic profiles are kept for switching back.
     - The calibration sums all investors per fund (both engines are linear).
     - It fits the yearly calls/distributions plus TVPI/IRR, and sets the life so that TA exits in the internal method's Exit year.
-    - Rerun `scripts/kalibrer.py` and paste its output whenever RC/RD change. Not yet done for the 2026-12-15 revision.
+    - Rerun `scripts/kalibrer.py` and paste its output whenever RC/RD change. Exception: the user decided (2026-12-15) not to recalibrate for the 2026-12-15 revision, so TA stays calibrated to the 2026-11-30 rates.
     - The remaining IRR gap (≤ ~0.9 pp, FoF ~1.5 pp at the 04.12.2026 calibration) is structural: the internal method grows from NAV at 31.12 of last year, while TA grows from today's market value.
   - The `excel` engine is shown on slides as "Intern metode". Its RC/RD rates reflect the liquidity expectations the funds have communicated, so slide text describes it that way and not as "the old Excel sheet".
 - **Deck order (`report.byg_deck`):**
