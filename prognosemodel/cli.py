@@ -54,7 +54,7 @@ def main(argv=None):
                     help="opgørelsesdato (standard: i dag)")
     ap.add_argument("--motor", choices=("ta", "excel"), default=None,
                     help="motoren bag de fælles statusslides (standard fra forudsaetninger.yaml); "
-                         "decket viser altid begge metoder i hvert sit afsnit")
+                         "Takahashi-Alexander-slides ligger altid i _supplerende.pptx")
     ap.add_argument("--scenarie", default=None,
                     help="scenariet for den nye metode: basis | svag | staerk")
     ap.add_argument("--out", type=Path, default=None, help="sti til decket")

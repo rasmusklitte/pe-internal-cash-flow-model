@@ -10,7 +10,7 @@ A Python rebuild of the old Excel cash-flow forecast `assets/alternativer_progno
 
 ```
 pip install -e .[dev]
-python -m prognosemodel "CR ApS"                       # deck pr. i dag -> exports/
+python -m prognosemodel "CR ApS"                       # deck + _supplerende pr. i dag -> exports/
 python -m prognosemodel "cr"                           # omtrentligt navn: spørger ved tvivl (--ja: kun ved ét fund)
 python -m prognosemodel "CR ApS" --dato 2026-10-18 --motor excel --scenarie svag --uden-data
 pytest                                                 # no DB needed
@@ -40,7 +40,7 @@ python scripts/kalibrer.py [--dato ...] ["CR ApS" ...]  # calibrate TA profiles 
   - The internal method's assumptions (growth, RC/RD per fund and calendar year) are read from
     `internal.fn_prognosis_assumption(:dato)` (`sql/forudsaetninger.sql`; tables `internal.prognosis_fund_assumption`
     / `internal.prognosis_rate`, V034 in pe-internal-fund-data, applied 2026-12-04). Revisions are kept by
-    `valid_from` (2026-10-18, 2026-11-30, 2026-12-15: RC only, PE II, PC II and Maritime, from `assets/alternativer_prognosemodel_v2.xlsm`); the forecast uses the one in force on its date. They are written only with
+    `valid_from` (2026-10-18, 2026-11-30, 2026-12-15: RC only, PE II, PC II and Maritime, from `assets/alternativer_prognosemodel_v2.xlsm`; 2026-12-17: RC 2026 only, PE II and Maritime, set to what is already called in 2026); the forecast uses the one in force on its date. They are written only with
     `peint` in pe-internal-fund-data, never from here.
   - Compared with dbo for all 113 investors (`data.hent`, 2026-11-12): identical except float noise, one half-cent
     rounding, and PE II #5272 (a sale of 115,000, not legacy's 120,000: pe-internal-fund-data's decision 2026-11-04).
@@ -64,7 +64,7 @@ python scripts/kalibrer.py [--dato ...] ["CR ApS" ...]  # calibrate TA profiles 
 
 ## Architecture
 
-The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slides.*` → `report.byg_deck`.
+The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slides.*` → `report.byg_deck` / `report.byg_supplement`.
 
 - **`data.py`**
   - `hent(navn, dato)` runs the SQL files and builds one dict per fund via pure functions: `position`, `nav_pr`, `aarstal`, `kvartaler`.
@@ -73,10 +73,10 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
 - **`prognose_excel.py`** reproduces the sheet's yearly RC/RD/G method exactly.
   - It is reconciled cell by cell against the workbook's cached values in `tests/test_prognose_excel.py`, which reads the xlsm with openpyxl `read_only`, `data_only`.
   - `excel_kompatibel=False` fixes the sheet's known flaws: contributions capped at unfunded commitment, terminal NAV included in IRR, RC no longer overriding RD.
-- **`prognose_ta.py`** is the Takahashi-Alexander engine, copied from `pe-fund-report/pe_fund_report/prognose.py`. It runs quarterly in fund currency from the as-of date and is the deck default.
+- **`prognose_ta.py`** is the Takahashi-Alexander engine, copied from `pe-fund-report/pe_fund_report/prognose.py`. It runs quarterly in fund currency from the as-of date and is shown in the supplementary slides.
 - **`beregning.py`** gives both engines one output shape per fund: yearly `linjer` with actual years, then the current year (YTD + rest), then forecast years.
   - It also produces horizon IRR/TVPI, totals and the base/weak/strong scenarios.
-  - The Excel engine always runs too, for the comparison slide.
+  - The Excel engine always runs too, for the comparison slide and the data workbook.
 - **`forudsaetninger.py`** assembles the assumptions from two sources:
   - The database (see above): per-fund growth (used by both engines) and the internal method's RC/RD per calendar year. `forudsaetninger.hent(dato)` = the yaml + `med_database` (pure; sets `vaekst`, `excel.rc/rd` and `gyldig_fra` per fund). `report.byg` and `scripts/kalibrer.py` use it.
   - `config/forudsaetninger.yaml`: per-fund TA profile and `loebetid_aar`, the TA profiles, scenarios, general settings and per-investor overrides (which may still override `vaekst`/`excel` for one investor). The yaml's `fonde` must not hold `vaekst` or `excel`.
@@ -91,12 +91,13 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
     - It fits the yearly calls/distributions plus TVPI/IRR, and sets the life so that TA exits in the internal method's Exit year.
     - Rerun `scripts/kalibrer.py` and paste its output whenever RC/RD change. Exception: the user decided (2026-12-15) not to recalibrate for the 2026-12-15 revision, so TA stays calibrated to the 2026-11-30 rates.
     - The remaining IRR gap (≤ ~0.9 pp, FoF ~1.5 pp at the 04.12.2026 calibration) is structural: the internal method grows from NAV at 31.12 of last year, while TA grows from today's market value.
-  - The `excel` engine is shown on slides as "Intern metode". Its RC/RD rates reflect the liquidity expectations the funds have communicated, so slide text describes it that way and not as "the old Excel sheet".
-- **Deck order (`report.byg_deck`):**
-  - Slide 3 is net liquidity per fund, always on the internal method (engine `excel`, no scenarios). The other shared status slides (summary, per fund, quarterly returns) use the engine from `generelt.motor` / `--motor`.
+  - The `excel` engine ("the internal method") is never named so on slides: the main deck just says "Prognose", the supplementary slides "P&P's prognose" against "Takahashi-Alexander". Its RC/RD rates reflect the liquidity expectations the funds have communicated, and slide text describes it that way.
+- **Two files per run** (user's decision 2026-12-17: the internal method is what is normally used):
+  - Main deck (`report.byg_deck`): internal method only. Cover, summary, net liquidity per fund (slide 3, always engine `excel`), per fund, quarterly returns; section 01 "Prognose"; section 02 appendix (assumptions with growth and RC/RD only, method). The status slides use the engine from `generelt.motor` / `--motor` (default `excel`); with the default, nothing in it mentions Takahashi-Alexander (tested).
+  - Supplementary slides (`report.byg_supplement`, `<deck>_supplerende.pptx`): everything from Takahashi-Alexander (scenario from `--scenarie`) or comparing the two. Summary and per fund on TA; section 01 the TA forecast; section 02 appendix: full assumptions, the two methods compared, FX sensitivity (`generelt.valutastoed`), "Prognose mod faktisk" (backtest) and method.
   - The net liquidity slide shows yearly net per fund with segment labels, the yearly net as a line, and a zoom panel (current year to date, rest of year, next year) next to a cream band behind those two years.
-  - Then two forecast sections, each with the calls/distributions, net liquidity per fund, NAV/liquidity, cumulative return, paid-in %/DPI, yearly return/CAGR and per-fund slides (the middle ones mirror the Excel sheet's rows 67-218, derived in `beregning.kumuler`): first the baseline ("Intern metode", engine `excel`), then the new method (Takahashi-Alexander, scenario from `--scenarie`). Each slide's subtitle names its method.
-  - Then the appendix: assumptions, the two methods compared, FX sensitivity (`generelt.valutastoed`), "Prognose mod faktisk" (backtest) and method.
+  - Each forecast section (`_prognoseafsnit`) has the calls/distributions, net liquidity per fund (chart, then the same numbers as a table: `slides.likviditet_tabel`; in the main deck only the table, as the chart is slide 3), NAV/liquidity, cumulative return, paid-in %/DPI, yearly return/CAGR and per-fund slides (the middle ones mirror the Excel sheet's rows 67-218, derived in `beregning.kumuler`). Only the Takahashi-Alexander subtitles name the method (`slides._enhed`).
+  - `_data.xlsx` holds both methods' numbers.
 - **Backtest:** every `report.byg` run saves both engines' future flows to `exports/prognoser/<investor>_<dato>.json` (`beregning.snapshot`).
   - The next run uses the newest snapshot at least `generelt.backtest_min_dage` old and compares it with actual payments (`beregning.backtest`, amounts pro rata by days).
   - With no snapshot, the slide is left out.
@@ -106,7 +107,7 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
   - `deck.py` and `style.py` are byte-identical copies shared across the PE repos; don't edit them. `deck.py`'s layout indices describe the old master, so layouts come from `master.py` instead.
 - **Slide master:** `master.py` is copied from `pe-fund-report/pe_fund_report/master.py` (keep the two in step).
   - `slides.py` still draws in inches on the old master's `Layout_basic_2` canvas (`X0/X1`, `Y_*`, 11.69 × 6.57 in).
-  - At the end of `report.byg_deck`, `master.tilpas` moves every non-placeholder shape on `L_TEKST` slides onto the 2026 canvas (13.33 × 7.5 in): ×1.14 horizontally, ×1.03 vertically, fonts ×1.03.
+  - At the end of both decks (`report._afslut`), `master.tilpas` moves every non-placeholder shape on `L_TEKST` slides onto the 2026 canvas (13.33 × 7.5 in): ×1.14 horizontally, ×1.03 vertically, fonts ×1.03.
   - Then `master.rubrikker` sets the section kicker (»01  Prognose – baseline …«) over the titles after each divider, and `slides.sidefod` runs last.
   - The cover and dividers use `master.forside` / `master.skilleside`. So keep drawing in old inches.
 
@@ -114,4 +115,4 @@ The pipeline is `report.byg` → `data.hent` → `beregning.prognose` → `slide
 
 - Identifiers, docstrings, comments and slide text are in Danish, as in the sibling PE repos.
 - Amounts on slides are in mio. with one decimal (`beloeb`). A missing value shows as `n/a`.
-- Slide notes cite sources and method only.
+- **The decks are client material** (user, 2026-12-17): footnotes are short and in plain Danish; formulas, rates and caveats go on the "Bilag: Metode og definitioner" slide (`slides.metode`). No internal wording on slides (baseline, intern metode, ny metode, RC/RD, Excel, database or config names); `tests/test_deck.py` checks both decks.
